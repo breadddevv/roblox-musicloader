@@ -3,9 +3,30 @@
 </div>
 A feature-rich, production-ready music player module for Roblox with crossfading, playlist management, and comprehensive playback controls.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Roblox](https://img.shields.io/badge/Roblox-Advanced-red)](https://create.roblox.com/)
-[![Lua](https://img.shields.io/badge/Lua-5.1-blue.svg)](https://www.lua.org/)
+&nbsp;
+<div align="center">
+
+  <a href="https://opensource.org/licenses/MIT">
+    <img src="https://img.shields.io/badge/License-MIT-3B82F6?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
+  </a>
+  <a href="https://create.roblox.com/">
+    <img src="https://img.shields.io/badge/Roblox-Engine-FF3B3B?style=for-the-badge&logo=roblox&logoColor=white" />
+  </a>
+  <a href="https://luau.org/">
+    <img src="https://img.shields.io/badge/Luau-5.2-0EA5E9?style=for-the-badge&logo=robloxstudio&logoColor=white" />
+  </a>
+  <a href="https://github.com/breadddevv/roblox-musicloader/releases">
+    <img src="https://img.shields.io/github/v/release/breadddevv/roblox-musicloader?style=for-the-badge&color=22C55E" />
+  </a>
+  <a href="https://github.com/breadddevv/roblox-musicloader/issues">
+    <img src="https://img.shields.io/github/issues/breadddevv/roblox-musicloader?style=for-the-badge&color=F59E0B" />
+  </a>
+  <a href="https://github.com/breadddevv/roblox-musicloader/stargazers">
+    <img src="https://img.shields.io/github/stars/breadddevv/roblox-musicloader?style=for-the-badge&color=8B5CF6" />
+  </a>
+
+</div>
+&nbsp;
 
 > [!IMPORTANT]
 > This software is not provided with the method "Plug N' Play", requiring some setup before enjoying it.
@@ -307,7 +328,7 @@ local MusicPlayer = require(path.to.module)
 
 ### Where to Report
 
-Create issues on the [GitHub Issues page](https://github.com/yourusername/music-player-module/issues)
+Create issues on the [GitHub Issues page](https://github.com/breadddevv/roblox-musicloader/issues)
 
 **Response Time:** Expect a response within 2-3 business days
 
