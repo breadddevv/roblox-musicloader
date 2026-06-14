@@ -31,6 +31,9 @@ A feature-rich, production-ready music player module for Roblox with crossfading
 > [!IMPORTANT]
 > This software is not provided with the method "Plug N' Play", requiring some setup before enjoying it.
 
+<a href="https://create.roblox.com/store/asset/134623701698976">
+  <img src="./assets/button.png" width=225 alt="Music Player Module" />
+</a>
 
 ## ✨ Features
 
