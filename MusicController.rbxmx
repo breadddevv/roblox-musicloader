@@ -1,0 +1,828 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Meta name="ExplicitAutoJoints">true</Meta>
+	<External>null</External>
+	<External>nil</External>
+	<Item class="ModuleScript" referent="RBXB5FDC23894E841DF853AEDBD934351DB">
+		<Properties>
+			<Content name="LinkedSource"><null></null></Content>
+			<ProtectedString name="Source"><![CDATA[-- @TiiLxm
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local module = {}
+
+local RepeatMode = {
+	None = 0,
+	All = 1,
+	One = 2
+}
+
+local PlaybackState = {
+	Stopped = 0,
+	Playing = 1,
+	Paused = 2,
+	Loading = 3
+}
+
+module._playlist = {}
+module._index = 1
+module._currentVol = 0.07
+module._targetVol = 0.07
+module._currentSound = nil
+module._repeatMode = RepeatMode.None
+module._shuffled = false
+module._shuffleOrder = {}
+module._connections = {}
+module._progressConnection = nil
+module._fadeTween = nil
+module._crossfadeTime = 2
+module._state = PlaybackState.Stopped
+module._nextCallback = nil
+
+local function stopWithCrossfade(sound, fadeTime)
+	if not sound or not sound.Playing then return end
+
+	local originalVol = sound.Volume
+	local tweenInfo = TweenInfo.new(fadeTime, Enum.EasingStyle.Linear)
+	local fadeOut = TweenService:Create(sound, tweenInfo, {Volume = 0})
+
+	fadeOut.Completed:Once(function()
+		sound:Stop()
+		sound.Volume = originalVol
+	end)
+
+	fadeOut:Play()
+	return fadeOut
+end
+
+local function cleanupConnections(obj)
+	if obj._connections then
+		for _, conn in ipairs(obj._connections) do
+			if conn and conn.Disconnect then
+				pcall(function() conn:Disconnect() end)
+			end
+		end
+		obj._connections = {}
+	end
+
+	if obj._progressConnection then
+		pcall(function() obj._progressConnection:Disconnect() end)
+		obj._progressConnection = nil
+	end
+
+	if obj._fadeTween then
+		pcall(function() obj._fadeTween:Cancel() end)
+		obj._fadeTween = nil
+	end
+end
+
+local function loadSound(module, soundAsset)
+	if not soundAsset or not soundAsset:IsA("Sound") then
+		return nil
+	end
+
+	local newSound = soundAsset:Clone()
+	newSound.Parent = soundAsset.Parent or script
+	newSound.Volume = 0 -- Start silent for crossfade
+	newSound.TimePosition = 0
+
+	cleanupConnections(module)
+
+	return newSound
+end
+
+function module:LoadMusic()
+	table.clear(self._playlist)
+	self._shuffleOrder = {}
+	self._shuffled = false
+
+	for _, asset in ipairs(script.Sounds:GetChildren()) do
+		if asset:IsA("Sound") then
+			table.insert(self._playlist, asset)
+		end
+	end
+
+	print("Music loaded:", #self._playlist)
+	return #self._playlist
+end
+
+function module:AddSound(soundAsset)
+	if not soundAsset:IsA("Sound") then
+		error("Invalid sound asset. Must be a Sound object.", 2)
+	end
+
+	table.insert(self._playlist, soundAsset)
+
+	if self._shuffled then
+		table.insert(self._shuffleOrder, #self._playlist)
+	end
+
+	print("Added sound:", soundAsset.Name, "Total:", #self._playlist)
+	return true
+end
+
+function module:RemoveSound(index)
+	if type(index) == "string" then
+		-- Find by name
+		for i, sound in ipairs(self._playlist) do
+			if sound.Name == index then
+				index = i
+				break
+			end
+		end
+		if type(index) == "string" then
+			warn("Sound not found:", index)
+			return false
+		end
+	end
+
+	if index < 1 or index > #self._playlist then
+		warn("Invalid index:", index)
+		return false
+	end
+
+	local removed = table.remove(self._playlist, index)
+
+	if index == self._index then
+		self._index = math.min(self._index, #self._playlist)
+		if self._state == PlaybackState.Playing then
+			self:Play()
+		end
+	elseif index < self._index then
+		self._index -= 1
+	end
+
+	if self._shuffled then
+		self:Shuffle()
+	end
+
+	print("Removed sound:", removed.Name, "Remaining:", #self._playlist)
+	return true
+end
+
+function module:PlayByName(songName)
+	for i, sound in ipairs(self._playlist) do
+		if sound.Name == songName then
+			self._index = i
+			self:Play()
+			return true
+		end
+	end
+
+	warn("Song not found:", songName)
+	return false
+end
+
+function module:Play()
+	if #self._playlist == 0 then
+		warn("No music found. Use LoadMusic() or AddSound() first.")
+		return false
+	end
+
+	if self._state == PlaybackState.Playing and self._currentSound then
+		local oldSound = self._currentSound
+		local newSound = loadSound(self, self._playlist[self._index])
+
+		if not newSound then return false end
+
+		self._state = PlaybackState.Loading
+		self._currentSound = newSound
+
+		newSound.Volume = 0
+		newSound:Play()
+
+		local fadeIn = TweenService:Create(newSound, TweenInfo.new(self._crossfadeTime), {Volume = self._targetVol})
+		local fadeOut = stopWithCrossfade(oldSound, self._crossfadeTime)
+
+		fadeIn:Play()
+		self._fadeTween = fadeIn
+
+		task.wait(self._crossfadeTime)
+		oldSound:Destroy() 
+	else
+		if self._currentSound then
+			self._currentSound:Stop()
+			self._currentSound:Destroy()
+		end
+
+		self._currentSound = loadSound(self, self._playlist[self._index])
+		if not self._currentSound then return false end
+
+		self._currentSound.Volume = self._targetVol
+		self._currentSound:Play()
+	end
+
+	self._state = PlaybackState.Playing
+
+	local endedConn = self._currentSound.Ended:Connect(function()
+		self:_onSongEnded()
+	end)
+	table.insert(self._connections, endedConn)
+
+	print("Now playing:", self._playlist[self._index].Name)
+	return true
+end
+
+function module:_onSongEnded()
+	if self._repeatMode == RepeatMode.One then
+		self:Seek(0)
+		self:Play()
+	elseif self._repeatMode == RepeatMode.All or self._index < #self._playlist then
+		self:Next()
+	else
+		self:Stop()
+	end
+end
+
+function module:Pause()
+	if self._state ~= PlaybackState.Playing then
+		warn("Cannot pause: not playing")
+		return false
+	end
+
+	if self._currentSound then
+		self._currentSound:Pause()
+		self._state = PlaybackState.Paused
+		print("Paused")
+		return true
+	end
+	return false
+end
+
+function module:Resume()
+	if self._state ~= PlaybackState.Paused then
+		warn("Cannot resume: not paused")
+		return false
+	end
+
+	if self._currentSound then
+		self._currentSound:Resume()
+		self._state = PlaybackState.Playing
+		print("Resumed")
+		return true
+	end
+	return false
+end
+
+function module:Stop()
+	if self._currentSound then
+		self._currentSound:Stop()
+		self._currentSound:Destroy()
+		self._currentSound = nil
+	end
+
+	self._state = PlaybackState.Stopped
+	cleanupConnections(self)
+	print("Stopped")
+	return true
+end
+
+function module:Next()
+	if #self._playlist == 0 then return false end
+
+	local nextIndex = self._index + 1
+
+	if self._shuffled then
+		local currentPos = table.find(self._shuffleOrder, self._index)
+		if currentPos and currentPos < #self._shuffleOrder then
+			nextIndex = self._shuffleOrder[currentPos + 1]
+		elseif self._repeatMode == RepeatMode.All then
+			nextIndex = self._shuffleOrder[1]
+		else
+			nextIndex = nil
+		end
+	end
+
+	if not nextIndex or nextIndex > #self._playlist then
+		if self._repeatMode == RepeatMode.All then
+			nextIndex = 1
+		else
+			self:Stop()
+			return false
+		end
+	end
+
+	self._index = nextIndex
+	return self:Play()
+end
+
+function module:Previous()
+	if #self._playlist == 0 then return false end
+
+	local prevIndex = self._index - 1
+
+	if self._shuffled then
+		local currentPos = table.find(self._shuffleOrder, self._index)
+		if currentPos and currentPos > 1 then
+			prevIndex = self._shuffleOrder[currentPos - 1]
+		elseif self._repeatMode == RepeatMode.All then
+			prevIndex = self._shuffleOrder[#self._shuffleOrder]
+		else
+			prevIndex = nil
+		end
+	end
+
+	if not prevIndex or prevIndex < 1 then
+		if self._repeatMode == RepeatMode.All then
+			prevIndex = #self._playlist
+		else
+			prevIndex = 1
+		end
+	end
+
+	self._index = prevIndex
+	return self:Play()
+end
+
+function module:Shuffle()
+	if #self._playlist == 0 then return false end
+
+	self._shuffleOrder = {}
+	for i = 1, #self._playlist do
+		table.insert(self._shuffleOrder, i)
+	end
+
+	for i = #self._shuffleOrder, 2, -1 do
+		local j = math.random(i)
+		self._shuffleOrder[i], self._shuffleOrder[j] = self._shuffleOrder[j], self._shuffleOrder[i]
+	end
+
+	self._shuffled = true
+
+	if self._state == PlaybackState.Stopped then
+		self._index = self._shuffleOrder[1]
+	end
+
+	print("Shuffled playlist")
+	return true
+end
+
+function module:SetRepeatMode(mode: "none" | "all" | "one")
+	if string.lower(mode) == "none" then mode = RepeatMode.None
+	elseif string.lower(mode) == "all" then mode = RepeatMode.All
+	elseif string.lower(mode) == "one" then mode = RepeatMode.One
+	end
+
+	if mode == RepeatMode.None or mode == RepeatMode.All or mode == RepeatMode.One then
+		self._repeatMode = mode
+		local modeNames = {"None", "All", "One"}
+		print("Repeat mode:", modeNames[mode + 1])
+		return true
+	end
+
+	warn("Invalid repeat mode. Use 'none', 'all', or 'one'")
+	return false
+end
+
+function module:SetVolume(volume)
+	volume = math.clamp(volume, 0, 1)
+	self._targetVol = volume
+
+	if self._currentSound then
+		TweenService:Create(self._currentSound, TweenInfo.new(0.5), {Volume = volume}):Play()
+	end
+
+	print("Volume set to:", volume)
+	return true
+end
+
+function module:Mute()
+	if self._currentVol == 0 then
+		self:SetVolume(self._currentVol)
+	else
+		self._currentVol = self._targetVol
+		self:SetVolume(0)
+	end
+end
+
+function module:Seek(timePosition)
+	if not self._currentSound then
+		warn("No sound playing")
+		return false
+	end
+
+	local maxTime = self._currentSound.TimeLength
+	timePosition = math.clamp(timePosition, 0, maxTime)
+	self._currentSound.TimePosition = timePosition
+
+	print("Seeked to:", timePosition, "/", maxTime)
+	return true
+end
+
+function module:GetProgress()
+	if not self._currentSound then
+		return {current = 0, total = 0, percentage = 0}
+	end
+
+	local current = self._currentSound.TimePosition
+	local total = self._currentSound.TimeLength
+	local percentage = total > 0 and (current / total) or 0
+
+	return {
+		current = current,
+		total = total,
+		percentage = percentage
+	}
+end
+
+function module:GetPlaylist()
+	local playlistCopy = {}
+	for i, sound in ipairs(self._playlist) do
+		table.insert(playlistCopy, {
+			index = i,
+			name = sound.Name,
+			duration = sound.TimeLength,
+			isCurrent = (i == self._index)
+		})
+	end
+	return playlistCopy
+end
+
+function module:GetCurrent()
+	if not self._currentSound or self._index > #self._playlist then
+		return nil
+	end
+
+	return {
+		sound = self._playlist[self._index],
+		index = self._index,
+		name = self._playlist[self._index].Name,
+		duration = self._currentSound.TimeLength,
+		position = self._currentSound.TimePosition,
+		state = self._state,
+		volume = self._targetVol,
+		repeatMode = self._repeatMode,
+		shuffled = self._shuffled
+	}
+end
+
+function module:SetCrossfadeTime(seconds)
+	seconds = math.max(0, seconds)
+	self._crossfadeTime = seconds
+	print("Crossfade time set to:", seconds, "seconds")
+	return true
+end
+
+function module:Start()
+	self:LoadMusic()
+	self:Play()
+	return self
+end
+
+function module:Destroy()
+	self:Stop()
+	cleanupConnections(self)
+	if self._currentSound then
+		self._currentSound:Destroy()
+		self._currentSound = nil
+	end
+	table.clear(self._playlist)
+	self._playlist = nil
+end
+
+return module]]></ProtectedString>
+			<string name="ScriptGuid">{1C78FE96-309E-4C9C-9DA1-7659E4B7F156}</string>
+			<BinaryString name="AttributesSerialize"></BinaryString>
+			<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+			<bool name="DefinesCapabilities">false</bool>
+			<string name="Name">MusicController</string>
+			<int64 name="SourceAssetId">-1</int64>
+			<BinaryString name="Tags"></BinaryString>
+		</Properties>
+		<Item class="Folder" referent="RBXC32F6CD7944547DFB37E04215CFC6EA4">
+			<Properties>
+				<BinaryString name="AttributesSerialize"></BinaryString>
+				<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+				<bool name="DefinesCapabilities">false</bool>
+				<string name="Name">Sounds</string>
+				<int64 name="SourceAssetId">-1</int64>
+				<BinaryString name="Tags"></BinaryString>
+			</Properties>
+			<Item class="Sound" referent="RBX6E7BB3D221E84B0BB263735EE87D6EA0">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://9038571012</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBXA4F853C3AF72427C9F094DBB3685C400">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">0</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://129924913585439</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">129924913585439</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBXFD4E1246BF974FC690114A769599498B">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://138374992889395</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX48B048EFEDDC4ECF99F3E279E5E1CDDA">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://124367307481987</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX003E8DAAC3D04D11AB2B471797516142">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://93820607664648</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX533CF16BFDFA48C09C8FF081FB8BE8F5">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://138921988709607</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX7437820EC7D5432CB98F929D0F048F36">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://100014912564651</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX1FB858C9C08241149567312D82EB3635">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://70460315316589</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBXF794A43D5A17444A817D31C0D39E34AA">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://135242814447458</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX94F50C02A1484B7F9AAFBAFD09512DF2">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://9044701683</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBX5B80D047D75348B4B48766F29FC56D7B">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://140449815647953</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBXCB55FC0B480346179F645F7FDB979322">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://75322389187727</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+			<Item class="Sound" referent="RBXFBFBBC4CDEB74A0F8E44256437471717">
+				<Properties>
+					<bool name="AcousticSimulationEnabled">true</bool>
+					<NumberRange name="LoopRegion">0 60000 </NumberRange>
+					<bool name="Looped">false</bool>
+					<bool name="PlayOnRemove">false</bool>
+					<NumberRange name="PlaybackRegion">0 60000 </NumberRange>
+					<bool name="PlaybackRegionsEnabled">false</bool>
+					<float name="PlaybackSpeed">1</float>
+					<bool name="Playing">false</bool>
+					<float name="RollOffMaxDistance">10000</float>
+					<float name="RollOffMinDistance">10</float>
+					<token name="RollOffMode">3</token>
+					<Ref name="SoundGroup">null</Ref>
+					<Content name="SoundId"><url>rbxassetid://121169051286971</url></Content>
+					<double name="TimePosition">0</double>
+					<float name="Volume">0.5</float>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">Sound</string>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+			</Item>
+		</Item>
+	</Item>
+</roblox>
