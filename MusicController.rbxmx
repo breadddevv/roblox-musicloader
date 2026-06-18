@@ -2,12 +2,13 @@
 	<Meta name="ExplicitAutoJoints">true</Meta>
 	<External>null</External>
 	<External>nil</External>
-	<Item class="ModuleScript" referent="RBXB5FDC23894E841DF853AEDBD934351DB">
+	<Item class="ModuleScript" referent="RBXc5bc56c5c06e45049fb40fcc238b132a">
 		<Properties>
 			<Content name="LinkedSource"><null></null></Content>
 			<ProtectedString name="Source"><![CDATA[-- @TiiLxm
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local module = {}
 
@@ -207,6 +208,12 @@ function module:Play()
 
 		self._currentSound = loadSound(self, self._playlist[self._index])
 		if not self._currentSound then return false end
+		
+		local success, res = pcall(function()
+			return MarketplaceService:GetProductInfoAsync(self._currentSound.SoundId:gsub("rbxassetid://", "") , Enum.InfoType.Asset)
+		end)
+		
+		self._songName = success and res.Name or self._currentSound.Name
 
 		self._currentSound.Volume = self._targetVol
 		self._currentSound:Play()
@@ -219,7 +226,7 @@ function module:Play()
 	end)
 	table.insert(self._connections, endedConn)
 
-	print("Now playing:", self._playlist[self._index].Name)
+	print("Now playing:", self._songName)
 	return true
 end
 
@@ -428,9 +435,12 @@ end
 function module:GetPlaylist()
 	local playlistCopy = {}
 	for i, sound in ipairs(self._playlist) do
+		local success, res = pcall(function()
+			return MarketplaceService:GetProductInfoAsync(sound.SoundId:gsub("rbxassetid://", ""), Enum.InfoType.Asset)
+		end)
 		table.insert(playlistCopy, {
 			index = i,
-			name = sound.Name,
+			name = success and res.Name or sound.Name,
 			duration = sound.TimeLength,
 			isCurrent = (i == self._index)
 		})
@@ -446,7 +456,7 @@ function module:GetCurrent()
 	return {
 		sound = self._playlist[self._index],
 		index = self._index,
-		name = self._playlist[self._index].Name,
+		name = self._songName,
 		duration = self._currentSound.TimeLength,
 		position = self._currentSound.TimePosition,
 		state = self._state,
@@ -489,7 +499,7 @@ return module]]></ProtectedString>
 			<int64 name="SourceAssetId">-1</int64>
 			<BinaryString name="Tags"></BinaryString>
 		</Properties>
-		<Item class="Folder" referent="RBXC32F6CD7944547DFB37E04215CFC6EA4">
+		<Item class="Folder" referent="RBX2793ccd11a804233914606458e17441c">
 			<Properties>
 				<BinaryString name="AttributesSerialize"></BinaryString>
 				<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -498,7 +508,7 @@ return module]]></ProtectedString>
 				<int64 name="SourceAssetId">-1</int64>
 				<BinaryString name="Tags"></BinaryString>
 			</Properties>
-			<Item class="Sound" referent="RBX6E7BB3D221E84B0BB263735EE87D6EA0">
+			<Item class="Sound" referent="RBX91d0be2f0c674e2cb6030fe4af89aefa">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -523,7 +533,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBXA4F853C3AF72427C9F094DBB3685C400">
+			<Item class="Sound" referent="RBX5f9e72d9db4141a5b34189513d3528eb">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -548,7 +558,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBXFD4E1246BF974FC690114A769599498B">
+			<Item class="Sound" referent="RBXa5bf905b9f0040bcb94ad8f7779506fa">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -573,7 +583,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX48B048EFEDDC4ECF99F3E279E5E1CDDA">
+			<Item class="Sound" referent="RBX63acf65ead184ff4b4974c9d70224811">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -598,7 +608,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX003E8DAAC3D04D11AB2B471797516142">
+			<Item class="Sound" referent="RBX194a29eb0417453ab746e6c2daa1d96c">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -623,7 +633,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX533CF16BFDFA48C09C8FF081FB8BE8F5">
+			<Item class="Sound" referent="RBXf71ce8bcadb74f75838f282c3ae4f539">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -648,7 +658,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX7437820EC7D5432CB98F929D0F048F36">
+			<Item class="Sound" referent="RBX08b3db03053d4722a62f6bd41459401e">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -673,7 +683,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX1FB858C9C08241149567312D82EB3635">
+			<Item class="Sound" referent="RBXf1456f001bfe4370abbbe2b3f8b9358c">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -698,7 +708,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBXF794A43D5A17444A817D31C0D39E34AA">
+			<Item class="Sound" referent="RBX07e9fab7059e431bab211940a813e6e4">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -723,7 +733,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX94F50C02A1484B7F9AAFBAFD09512DF2">
+			<Item class="Sound" referent="RBXd9c9e05b4a0e48008b12ed8593db673e">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -748,7 +758,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBX5B80D047D75348B4B48766F29FC56D7B">
+			<Item class="Sound" referent="RBXb2b35811159b4c6a9237955312539718">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -773,7 +783,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBXCB55FC0B480346179F645F7FDB979322">
+			<Item class="Sound" referent="RBX94116468002a45c99cb00236957c9a72">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
@@ -798,7 +808,7 @@ return module]]></ProtectedString>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Sound" referent="RBXFBFBBC4CDEB74A0F8E44256437471717">
+			<Item class="Sound" referent="RBXde4ee65c75954e0ebc767ddfcf5878c0">
 				<Properties>
 					<bool name="AcousticSimulationEnabled">true</bool>
 					<NumberRange name="LoopRegion">0 60000 </NumberRange>
